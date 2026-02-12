@@ -1,0 +1,1092 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>献立自動振り分けツール（完全テンプレート・固定見出し版）</title>
+    <style>
+        /*画面全体のフォントをsans-serifに、文字サイズを（13px）に、画面の最大幅を制限して中央に寄せる*/
+        body { font-family: sans-serif; font-size: 13px; max-width: 1200px; margin: auto; padding: 10px; }
+        /*ボタンなどのパーツを横一列に並べ(flex)、パーツ同士の間に10pxの隙間(gap)を作り、下に余白（margin-bottom）を持たせる*/
+        .file-ops, .mode-selector, .btn-group, .panel-container { display: flex; gap: 10px; margin-bottom: 10px; }
+        /*表の幅を画面いっぱいに広げ、重なり合う枠線を1本にまとめ（collapse）、表の下に10pxの余白を作る*/
+        table { width: 100%; border-collapse: collapse; margin-bottom: 10px; table-layout: fixed; }
+        /*表のセル（見出しと中身）にグレーの枠線を引き、中の余白を4px作り、文字を中央寄せにする*/
+        th, td { border: 1px solid #999; padding: 4px; text-align: center; overflow: hidden; }
+        /*テキスト入力欄とパネルのスクロールエリアの幅を最大に、高さを120pxに固定。中身が溢れた場合は自動でスクロールバーが出るようにする。*/
+        textarea, .panel-scroll { width: 100%; height: 120px; border: 1px solid #ccc; overflow: auto; }
+        /*1行入力欄の枠線を消して背景を透明にし、表のセルの中に文字が直接書かれているような見た目にする*/
+        input[type="text"] { width: 100%; border: none; text-align: center; background: transparent; outline: none; }
+        /*辞書管理の各枠（パネル）に薄いグレーの線を引き、内側に余白を作り、横並びになった時に均等な幅（最低300px）で広がるようにする*/
+        .panel { border: 1px solid #ccc; padding: 10px; flex: 1; min-width: 300px; }
+        /*全てのボタンに共通の設定です。マウスを乗せた時に指の形に変え、角を少し丸め、薄いグレーの背景色をつけています。*/
+        button { cursor: pointer; padding: 5px; border: 1px solid #ccc; border-radius: 3px; background: #eee; }
+        /*「主要なボタン」用の設定で、背景を鮮やかな青色、文字を白色にします*/
+        .btn-primary { background: #007bff; color: white; }
+        /*「成功・実行」をイメージさせる設定で、背景を緑色、文字を白色にします。*/
+        .btn-success { background: #28a745; color: white; }
+        /*「削除・警告」をイメージさせる設定で、背景を赤色、文字を白色にします。*/
+        .btn-danger { background: #dc3545; color: white; }
+        /*削除ボタンなどの補助的なボタン用に、文字サイズをかなり小さくし、余白も最小限に設定しています。*/
+        .btn-mini { font-size: 10px; padding: 2px 4px; }
+        /*マウスで選んだ行（辞書登録時など）を、目立つように薄い黄色でハイライトするための設定です。*/
+        .selected-row { background-color: #fff3cd !important; }
+        /*特定の入力欄（クラス名 db-input がついたもの）の幅を、親要素に対して 95% に広げる設定です。*/
+        /*端に少しだけ余白（残り5%分）を残すことで、見た目が窮屈になりすぎないように調整しています。*/
+        .db-input { width: 95%; }
+        /*結果の見出しセル用*/
+        .cell-menu-head { background: #fffde7; }
+        /* 各列の幅を調整 */
+        .col-code { width: 60px; }
+        .col-name { width: 200px; }
+        .col-day { width: 30px; }
+    </style>
+</head>
+<body>
+<!--画面上のすべての要素（ボタン、入力欄、表など）をひとまとめにする大きな箱-->
+<div class="container">
+    <!--データの「保存」や「読み込み」に関わるボタンを並べるための専用の棚-->
+    <div class="file-ops">
+        <!--押すと JavaScript の saveToBrowser() 関数が走ります。-->
+        <button class="btn-primary" onclick="saveToBrowser()">💾 辞書をブラウザに保存</button>
+        <!--exportData() 関数を実行します。-->
+        <button onclick="exportData()">📤 ファイルへ書き出し</button>
+        <!--こちらのボタンを押すと、JavaScriptが裏側で「隠れている本物のボタンを代わりにクリックする」という指示を出す-->
+        <button onclick="document.getElementById('importFile').click()">📂 ファイルから読込</button>
+        <!--<input type="file">: これがファイルを選ぶ「本物のボタン」ですが、見た目が地味なので、display:none で透明にして隠してあります。-->
+        <input type="file" id="importFile" style="display:none" accept=".json" onchange="importData(event)">
+    </div>
+
+    <div class="mode-selector">
+         <!--type="radio": 丸い選択ボタンを作ります。-->
+         <!--name="mode": 2つのボタンに同じ名前をつけることで、**「どちらか片方しか選べない」**ようになります。-->
+        <label><input type="radio" name="mode" value="excel" checked> Excel形式</label>
+        <!--こちらの方が選ばれてるかで判断するからこっちだけにIDつけてる-->
+        <label><input type="radio" name="mode" value="doc" id="mode-doc"> ドキュメント形式</label>
+    </div>
+
+    <!--日付設定セクションの見出しと、一括貼り付けボタンです。-->
+    <div style="margin-bottom: 5px;">
+        <!--<strong>: 「31日分設定」という文字を太字にして目立たせています。-->
+        <strong>📅 31日分設定</strong>
+        <!--onclick="pasteToDays()": ボタンを押すと、クリップボードにコピーしてある日付（メニュー番号）を、31個の入力欄へ一気に流し込むJavaScriptを実行-->
+         <button style="background: #6f42c1; color: white;" onclick="pasteToDays()">📋 日付欄に一括貼付</button>
+    </div>
+
+    <!--1から31までの数字をあらかじめ「見出し（th）」として並べています。-->
+    <table id="gridTable">
+        <thead>
+            <tr>
+                <th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th>
+                <th>11</th><th>12</th><th>13</th><th>14</th><th>15</th><th>16</th><th>17</th><th>18</th><th>19</th><th>20</th>
+                <th>21</th><th>22</th><th>23</th><th>24</th><th>25</th><th>26</th><th>27</th><th>28</th><th>29</th><th>30</th><th>31</th>
+            </tr>
+        </thead>
+        <!--献立番号を入力するための31個の箱（input）を、あらかじめHTMLで用意しました。JSはこの id="day-1" などを直接見に行きます。-->
+        <tbody>
+            <tr id="gridInputs">
+                <td><input type="text" id="day-1"></td><td><input type="text" id="day-2"></td><td><input type="text" id="day-3"></td><td><input type="text" id="day-4"></td><td><input type="text" id="day-5"></td>
+                <td><input type="text" id="day-6"></td><td><input type="text" id="day-7"></td><td><input type="text" id="day-8"></td><td><input type="text" id="day-9"></td><td><input type="text" id="day-10"></td>
+                <td><input type="text" id="day-11"></td><td><input type="text" id="day-12"></td><td><input type="text" id="day-13"></td><td><input type="text" id="day-14"></td><td><input type="text" id="day-15"></td>
+                <td><input type="text" id="day-16"></td><td><input type="text" id="day-17"></td><td><input type="text" id="day-18"></td><td><input type="text" id="day-19"></td><td><input type="text" id="day-20"></td>
+                <td><input type="text" id="day-21"></td><td><input type="text" id="day-22"></td><td><input type="text" id="day-23"></td><td><input type="text" id="day-24"></td><td><input type="text" id="day-25"></td>
+                <td><input type="text" id="day-26"></td><td><input type="text" id="day-27"></td><td><input type="text" id="day-28"></td><td><input type="text" id="day-29"></td><td><input type="text" id="day-30"></td>
+                <td><input type="text" id="day-31"></td>
+            </tr>
+        </tbody>
+    </table>
+
+    <!--大きな入力欄と、メインとなる「変換実行」「コピー」ボタンです。-->
+    <textarea id="dataInput" placeholder="元データを貼り付けてください"></textarea>
+    
+    <div class="btn-group">
+        <button class="btn-primary" style="padding: 10px 20px;" onclick="handleGenerate()">変換を実行</button>
+        <button class="btn-success" onclick="copyResult()">結果をコピー</button>
+    </div>
+
+    <!--変換結果テーブル（固定見出し）-->
+    <table id="resultTable">
+        <thead>
+            <tr>
+                <!--rowspan="2": 1行目と2行目を合体させ、「番号」と「食品名」が縦に長く見えるようにします。-->
+                <th rowspan="2" class="col-code">番号</th>
+                <th rowspan="2" class="col-name">食品名</th>
+                <!--col-day: 1段目には「1〜31」の数字が並びます。-->
+                <th class="col-day">1</th><th class="col-day">2</th><th class="col-day">3</th><th class="col-day">4</th><th class="col-day">5</th><th class="col-day">6</th><th class="col-day">7</th><th class="col-day">8</th><th class="col-day">9</th><th class="col-day">10</th>
+                <th class="col-day">11</th><th class="col-day">12</th><th class="col-day">13</th><th class="col-day">14</th><th class="col-day">15</th><th class="col-day">16</th><th class="col-day">17</th><th class="col-day">18</th><th class="col-day">19</th><th class="col-day">20</th>
+                <th class="col-day">21</th><th class="col-day">22</th><th class="col-day">23</th><th class="col-day">24</th><th class="col-day">25</th><th class="col-day">26</th><th class="col-day">27</th><th class="col-day">28</th><th class="col-day">29</th><th class="col-day">30</th><th class="col-day">31</th>
+            </tr>
+            <!--id="resultMenuRow": ここが重要です。1段目の日付の下にくる「献立番号」を表示する行です。JSが変換後にここを書き換えます。-->
+            <tr id="resultMenuRow">
+                <th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th>
+                <th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th>
+                <th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th><th class="cell-menu-head">-</th>
+            </tr>
+        </thead>
+        <!--計算されたデータの行が、JavaScriptによってここにどんどん追加されます。-->
+        <tbody id="tbody"></tbody>
+    </table>
+
+    <!--画面下半分の「辞書メンテナンス」エリアです。-->
+    <!--管理エリアのタイトルと、便利なメンテナンスボタン（一括貼付や削除など）です。-->
+    <h3 style="text-align: center;">🔧 辞書データベース管理</h3>
+    
+    <div style="text-align: center; margin-bottom: 10px; display: flex; justify-content: center; gap: 10px;">
+        <button class="btn-success" onclick="pasteToSelectedColumn()">📋 選択中の列に下向き貼付</button>
+        <button class="btn-danger" onclick="deleteSelectedAll()">🗑️ 選択した行を削除</button>
+        <button onclick="clearEmptyErrors()">🧹 未登録の表示を整理</button>
+    </div>
+
+    <!--「①食品番号」「②食品名」「③献立・使用量」が横に3つ並びます。-->
+
+
+    <div class="panel-container">
+        <div class="panel">
+            <h4>① 食品番号</h4>
+            <!--panel-scroll: データが増えても画面が伸びすぎないよう、120pxでスクロールするように設定された箱-->
+            <div class="panel-scroll"><table>
+                <thead><tr><th>未登録(誤)</th><th>正解</th></tr></thead>
+                <!--unregisteredFoodCodeTbody: 変換でエラー（未登録）が出た時に、JSがここに「修正用入力欄」を表示します。-->
+                <tbody id="unregisteredFoodCodeTbody"></tbody>
+            </table></div>
+            <div style="font-size:10px; margin-top:10px;">【DB登録済】
+                <!--第1引数 'template-foodCode':「どの金型（テンプレート）をコピーするか」を指定。ここでは食品番号用の入力欄の金型。-->
+                <!--第2引数 'registeredFoodCodeTbody':「コピーしたものをどこに貼り付けるか」を指定。ここでは食品番号の登録済みリストの末尾。-->
+                 <button class="btn-mini" onclick="addNewRowDirectly('template-foodCode', 'registeredFoodCodeTbody')">＋追加</button>
+            </div>
+            <!--registeredFoodCodeTbody: 既に辞書（DB）に保存されているデータがここに並びます。-->
+            <div class="panel-scroll"><table>
+                <thead><tr><th>元(誤)</th><th>先(正)</th></tr></thead>
+                <tbody id="registeredFoodCodeTbody"></tbody>
+            </table></div>
+        </div>
+
+        <div class="panel">
+            <h4>② 食品名</h4>
+            <div class="panel-scroll"><table>
+                <thead><tr><th>未登録(誤)</th><th>正解</th></tr></thead>
+                <tbody id="unregisteredFoodNameTbody"></tbody>
+            </table></div>
+            <div style="font-size:10px; margin-top:10px;">【DB登録済】 
+                <button class="btn-mini" onclick="addNewRowDirectly('template-foodName', 'registeredFoodNameTbody')">＋追加</button>
+            </div>
+            <div class="panel-scroll"><table>
+                <thead><tr><th>元(誤)</th><th>先(正)</th></tr></thead>
+                <tbody id="registeredFoodNameTbody"></tbody>
+            </table></div>
+        </div>
+
+        <div class="panel">
+            <h4>③ 献立番号と使用量</h4>
+            <div class="panel-scroll"><table>
+                <thead><tr><th>未登録(誤)</th><th>正解</th></tr></thead>
+                <tbody id="unregisteredMenuCodeAmountTbody"></tbody>
+            </table></div>
+            <div style="font-size:10px; margin-top:10px;">【DB登録済】 
+                <button class="btn-mini" onclick="addNewRowDirectly('template-menuCodeAmount', 'registeredMenuCodeAmountTbody')">＋追加</button>
+            </div>
+            <div class="panel-scroll"><table>
+                <thead><tr><th>元(誤)</th><th>先(正)</th></tr></thead>
+                <tbody id="registeredMenuCodeAmountTbody"></tbody>
+            </table></div>
+        </div>
+    </div>
+    <!--下部のボタンを中央に揃え、上のパネルとの間に隙間（10px）を作るための枠です。-->
+    <div style="text-align: center; margin-top: 10px;">
+        <!--各パネルの「未登録」欄に入力した「正解」を、一括で「登録済（DB）」の方へ移動させるボタン-->
+        <button class="btn-success" style="padding: 10px 20px;" onclick="registerAll()">個別入力分をDBに反映(未保存)</button>
+        <!--辞書の中にある「中身が空っぽの行」や「同じ言葉の重複登録」を自動で消して整理するボタン-->
+        <button style="background:#ffc107; padding: 10px 20px;" onclick="cleanDatabase()">🧹 重複・空白を掃除(未保存)</button>
+    </div>
+</div>
+
+<!--すでに保存されている辞書データ（DB）を画面に表示する際の、1行分の金型を開始します。-->
+<!--保存済みデータを表示する。関数が動く時に「これは食品番号用だよ」と目印（data-column）を後付けして、3つのテーブルに使い回す。-->
+<!--renderDbList(type)で使用-->
+<template id="template-db-row">
+    <!--onclick="...": この行をクリックすると、CSSで設定した「黄色いハイライト（selected-row）」が-->
+    <!--付いたり消えたり（toggle）します。これによって、どの行を選んでいるかがひと目でわかります。-->
+    <tr onclick="this.classList.toggle('selected-row')">
+        <td><input class="db-input" value=""></td>
+        <td><input class="db-input" value=""></td>
+    </tr>
+</template>
+
+<!--3つのテーブルで変換時に辞書になかった「未登録項目」を表示するための、2つ目の金型を開始-->
+<!--*未登録の項目（エラー）を表示する。左側の入力を禁止した特殊な形で、3つの未登録リストに使い回す。-->
+<!--renderPanels()で使用-->
+<!--未登録の表の変換後の入力欄の列の抽出のために、この列だけにinput-convというクラス名をつける。-->
+<!--IDではないのは、１つのデータではないため。-->
+<template id="template-error-row">
+    <tr>
+        <!--未登録項目の左側（エラーになった「元の文字」）を表示する場所-->
+        <!--ここはユーザーが書き換える必要がないため、input ではなくただのセル（td）にして、-->
+        <!--背景をグレー（#f4f4f4）にしています。-->
+        <td class="cell-org" style="background:#f4f4f4"></td>
+        <!--未登録項目の右側（正解を入力する場所）-->
+        <td><input type="text" class="input-conv"></td>
+    </tr>
+</template>
+
+<!--画面中央の大きな「変換結果テーブル」にデータを追加するための、3つ目の金型を開始-->
+<template id="template-result-row">
+    <tr>
+        <!--行の左端、**「食品番号」**を表示するセルです。JavaScriptがこのクラス名（cell-food-code）を目印にして番号を書き込みます。-->
+        <td class="cell-food-code"></td>
+        <!--左から2番目、**「食品名」**を表示するセルです。-->
+        <td class="cell-food-name" style="text-align:left"></td>
+        <!--1日から31日までの数値（使用量）を表示するための空のセルを、あらかじめ31個分並べています。-->
+        <td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+        <td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+        <td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+    </tr>
+</template>
+
+<!--貼り付け中に行を増やす時に使う３つのテンプレート。addNewRowDirectly(...)で使う-->
+
+<!--「① 食品番号」の辞書に、新しい空行を追加するための専用金型を開始-->
+<template id="template-foodCode">
+    <!--1行分の定義です。クリックすると黄色くハイライトされる機能は共通です。-->
+    <tr onclick="this.classList.toggle('selected-row')">
+        <!--左側の入力欄です。data-column0="foodCodeOriginal": JSが「食品番号の元の値」として認識するための固有の目印-->
+        <td><input class="db-input" data-column0="foodCodeOriginal" value=""></td>
+        <!--右側の入力欄です。data-column1="foodCodeConvert": JSが「食品番号の変換後の値」として認識するための固有の目印-->
+        <td><input class="db-input" data-column1="foodCodeConvert" value=""></td>
+    </tr>
+</template>
+<!--「② 食品名」の辞書に新しい空行を追加するための金型を開始します。-->
+<template id="template-foodName">
+    <tr onclick="this.classList.toggle('selected-row')">
+        <!--食品名専用の目印（foodNameOriginal / foodNameConvert）を付けた入力欄のセットです。-->
+        <td><input class="db-input" data-column0="foodNameOriginal" value=""></td>
+        <td><input class="db-input" data-column1="foodNameConvert" value=""></td>
+    </tr>
+</template>
+<template id="template-menuCodeAmount">
+    <tr onclick="this.classList.toggle('selected-row')">
+        <!--献立・使用量専用の目印（menuCodeAmountOriginal / menuCodeAmountConvert）を付けた入力欄のセットです。-->
+        <td><input class="db-input" data-column0="menuCodeAmountOriginal" value=""></td>
+        <td><input class="db-input" data-column1="menuCodeAmountConvert" value=""></td>
+    </tr>
+</template>
+
+<script>
+//daysArr: 「1から31まで」の数字が入ったリスト
+const daysArr = Array.from({length:31}, (_,i)=>i+1);
+
+//これは、「未登録の項目」を種類別に分類して入れておくためのオブジェクトです。
+let currentErrors = { foodCode: [], foodName: [], menuCodeAmount: [] };
+
+//★「最後にどの入力欄をクリック（フォーカス）していたか」を記憶しておくための変数
+let lastFocusedInput = null;
+
+//直前に触っていた欄を特定するリスナー
+//focusin は、**「画面上のどこかの要素に、入力できる状態（フォーカス）が移った」**という瞬間を指す
+//「どこを触ったか」の監視（リスナー）: ユーザーが入力欄（INPUT）をクリックした時に、
+// 「あ、今はここを触ったな」とリアルタイムで変数にメモする仕組みを動かし始めています。
+document.addEventListener('focusin', (e) => { 
+    //!e.target.dataset.fixed で、固定されて動かしたくない入力欄は記憶の対象外にする
+    if(e.target.tagName === 'INPUT' && !e.target.dataset.fixed) {
+        //★今選択中の入力欄（INPUT）を格納
+        lastFocusedInput = e.target;
+    }
+});
+
+//★この変数は保存データや画面のデータを保持するための配列の変数
+//★ブラウザの保存スペース（localStorage）から、saveToBrowser という関数で保存したデータを準備します
+let foodCodeData = JSON.parse(localStorage.getItem('foodCodeData') || '[]');
+let foodNameData = JSON.parse(localStorage.getItem('foodNameData') || '[]');
+let menuCodeAmountData = JSON.parse(localStorage.getItem('menuCodeAmountData') || '[]');
+
+//種類（type）を指定するだけで、対応する最新のデータを取ってくる」**という関数
+//の関数は、受け取った文字（t）を見て、どの変数を返すかを判断
+function getDb(t) { 
+    return t==='foodCode'?foodCodeData : (t==='foodName'?foodNameData : menuCodeAmountData); 
+}
+
+
+/* --- 表示更新系（徹底テンプレート化：タグ記述排除版） --- */
+
+//辞書データの内容を、画面下部の「登録済（DB）」テーブルに表示するための関数（命令のセット）を開始
+function renderDbList(type) {
+    //type に合わせて、データを流し込む先のテーブル（tbody）のIDを決定
+    //もし foodCode なら A、そうでなくて foodName なら B、それ以外なら C」という条件分岐を1行で行っています。
+    const targetId = type === 'foodCode' ? 'registeredFoodCodeTbody' : (type === 'foodName' ? 'registeredFoodNameTbody' : 'registeredMenuCodeAmountTbody');
+    //決定したIDを使って、実際にHTMLの中のどの場所に書き込むかを特定（取得）
+    const targetTbody = document.getElementById(targetId);
+
+    //指定された種類の最新データ（リスト）を、変数から取ってきます。
+    const data = getDb(type);
+    //HTMLの最後の方で定義した「辞書登録済みリストの行」の金型（テンプレート）を取得します。
+    const template = document.getElementById('template-db-row');
+    
+    //データを表示する前に、今テーブルに表示されている内容を一度すべて空っぽにします。
+    targetTbody.innerHTML = '';
+    //data.forEach: ここでの data は、getDb(type) で取得した変数（foodCodeData など）の中身です。
+    // そのリストに入っている「変換前と後のセット」を1つずつ取り出して、ループ処理を始めます。
+    data.forEach(item => {
+        //HTMLで作っておいた「金型（template-db-row）」をコピーします。
+        const clone = template.content.cloneNode(true);
+        //コピーした金型の中にある、2つの入力欄（変換前用と後用）を見つけ出します。
+        const inputs = clone.querySelectorAll('input');
+        //金型の1つ目の入力欄（左側）に、**「変換前の文字（original）」**を書き込みます。
+        //data.forEach で取り出したデータ1件分（item）のうち、org というプロパティに入っている値を表示させています
+        inputs[0].value = item.org;
+        //この入力欄に、後でプログラムが識別するための**「背番号（データ属性）」**を付与します。
+        //例えば type が foodCode なら、この欄には foodCodeOriginal という目印が付きます。
+        inputs[0].dataset.column0 = `${type}Original`;
+        //金型の2つ目の入力欄（右側）に、**「変換後の文字（convert）」**を書き込みます。
+        inputs[1].value = item.conv;
+        //2つ目の入力欄にも、識別用の目印を付けます（例：foodCodeConvert）。
+        inputs[1].dataset.column1 = `${type}Convert`;
+        //完成した「データ入りの行」を、実際の画面（テーブルのボディ部分）に合体させます
+        targetTbody.appendChild(clone);
+    });
+}
+
+/* --- 1. 同期（UIの状態を取得） --- */
+// ★「UI（画面上の入力欄）」から「Data（プログラム内の変数）」へ、内容を同期（sync）させるための関数
+function syncDataFromUI() {
+    //処理対象となる3つの辞書カテゴリーを名前のリストとして準備
+    const types = ['foodCode', 'foodName', 'menuCodeAmount'];
+    //上記の3つのカテゴリー（foodCode、foodName、menuCodeAmount）に対して、順番に同じ処理を繰り返します。
+    // まずは t に "foodCode" が入った状態でスタートします。
+    types.forEach(t => {
+        //画面内から、特定のカテゴリーの「元の値（Original）」を入力する欄をすべて探し出し、リスト（orgInputs）にします。
+        //  ※ data-column0="foodCodeOriginal" といった目印が付いている欄をすべて集めます。
+        const orgInputs = document.querySelectorAll(`input[data-column0="${t}Original"]`);
+        //同じように、画面内から「変換後の値（Convert）」を入力する欄をすべて探し出し、リスト（convInputs）にします。
+        const convInputs = document.querySelectorAll(`input[data-column1="${t}Convert"]`);
+        //今から画面上の値を読み取って新しく作り直すための、空のリストを用意します。
+        const newList = [];
+        //先ほど集めた「元の値」の入力欄（orgInputs）を1つずつループで処理します。
+        // el は今見ている入力欄そのもの、i は「上から何番目か」という番号です。
+        //配列（リスト）に対してforEachを使うとき、カッコ内の引数は必ず以下の順番でデータを受け取ることになっています。
+        //第1引数	配列の中身そのもの（1つ分）
+        //第2引数	何番目かという数字（インデックス）
+        orgInputs.forEach((el, i) => {
+            //el（今処理している左側の入力欄）の .value（中身の文字列） を取り出し
+            //それに対して .trim() を実行します。これは、文字の前後に入ってしまった「余計なスペース（空白）」を自動で削り落とす命令
+            const orgVal = el.value.trim();
+            //右側の入力欄のリスト（convInputs）の中から、**左側と同じ番号（i番目）**の入力欄を特定
+            const convVal = convInputs[i].value.trim();
+            //「左側（元の値）に何か書いてあるか、または、右側（正解）に何か書いてあるか」をチェック
+            //newList.push(...): もしどちらかが空でなければ、その内容を newList というリストの中に放り込みます（追加します）。
+            //{ org: orgVal, conv: convVal }: データをバラバラに入れず、
+            // org というラベルを貼った元の値と、conv というラベルを貼った正解の値を、**1つのセット（ペア）**にして保存
+            if (orgVal || convVal) newList.push({ org: orgVal, conv: convVal });
+        });
+        //t（現在処理中のカテゴリー名）が 'foodCode' であるかを確認
+        //もしそうなら、先ほど作り上げた有効なデータのリスト（newList）を、正式な変数 foodCodeData に丸ごと上書き。
+        if (t === 'foodCode') foodCodeData = newList;
+        //もし t が 'foodCode' ではなく、'foodName'（食品名）だった場合
+        //作成したリストを食品名専用の変数 foodNameData に上書き保存
+        else if (t === 'foodName') foodNameData = newList;
+        //上記のどちらでもない場合（つまり残りの 'menuCodeAmount' だった場合）
+        //リストを menuCodeAmountData に上書き保存
+        else menuCodeAmountData = newList;
+    });
+}
+
+/* --- 2. 保存処理 --- */
+//「現在入力されているすべての辞書データ」をブラウザの記憶領域に書き込むための一連の処理の関数
+function saveToBrowser() {
+    //画面上の入力欄にある最新の文字情報を、プログラム内のデータ（変数）へと同期させる関数を実行
+    syncDataFromUI();
+    //プログラム上のデータである foodCodeData を、そのままでは保存できないため
+    // JSON.stringifyでテキスト形式に変換し、「foodCodeData」という名前をつけてブラウザの記録帳に記録しています。
+    localStorage.setItem('foodCodeData', JSON.stringify(foodCodeData));
+    //「食品名（foodNameData）」のリストをテキスト形式に変換して、ブラウザに保存しています。
+    localStorage.setItem('foodNameData', JSON.stringify(foodNameData));
+    //「献立・使用量（menuCodeAmountData）」のリストをテキスト形式に変換して、ブラウザに保存を完了させています。
+    localStorage.setItem('menuCodeAmountData', JSON.stringify(menuCodeAmountData));
+    alert("現在の状態をブラウザに保存しました。");
+}
+
+/* --- 3. 貼り付け・追加・削除 --- */
+
+//辞書メンテナンスのエリアで、特定の入力欄を選択した状態で「📋 選択中の列に下向き貼付」ボタンを押したときに、
+// クリップボードの中身をその行から下の行へ順番に自動入力するための関数
+function pasteToSelectedColumn() {
+    //「最後にクリックした入力欄」があるかどうかをチェック
+    if (!lastFocusedInput) {
+        //貼り付け先の枠がどこか分からない場合に、処理を中断して警告を出します。
+        alert("貼り付けを開始する枠を選択してください"); return;
+    }
+
+    //★colName : HTML側で設定した「背番号（データ属性）」であるcolumn0(元の値)かcolumn1（変換後の値）のどちらから値を取得
+    // これにより、今触っているのが「食品番号の列なのか、食品名の列なのか」をプログラムが判別できるようになります。
+    //lastFocusedInput: 「最後にクリックされた入力欄」
+    //.dataset: HTMLのタグに書かれている data-〇〇 という「隠し目印」を読み取るための道具です。
+    //dataset.column0: HTMLに書いてある data-column0 の中身（"foodCodeOriginal" など）を指します。
+    const colName = lastFocusedInput.dataset.column0 || lastFocusedInput.dataset.column1;
+    //選択された入力欄に「列の目印（column0 または column1）」が設定されていなかった場合に、処理を中断する安全装置
+    if (!colName) { alert("貼り付け不可能な場所です"); return; }
+
+    //navigator.clipboard: ブラウザのクリップボード機能を扱うための道具です。
+    //.readText(): 「中身のテキスト（文字）を読み取ってきてください」という具体的な命令
+    //.then(): 読み取りには少し時間がかかるため、「読み取りが終わったら、
+    // 次の（ ）内の処理をやってね」という予約のような働きをします。
+    //text => {: 読み取った「文字の中身」を、とりあえず text という名前で扱いますよ、という宣言です。
+    navigator.clipboard.readText().then(text => {
+        
+        //const lines: 分割した後の「行のリスト」を入れておくための新しい箱の名前
+        //text: 直前の行でクリップボードから読み取ってきた、コピーされた文章そのもの
+        //.split(): 文字列を指定した場所で「バラバラに切り分ける」という命令
+        ///\r?\n/: どこで切るかを指定する「改行」のマークです。
+        // WindowsやMacなどの環境の違い（改行コードの違い）を無視して、
+        // どこでも正しく「行の終わり」で切るための特殊な書き方です。
+        const lines = text.split(/\r?\n/);
+        
+        //const isCol0: 「今は左側の列（column0）ですか？」という質問の答え（true / false）を入れておく箱の名前
+        //!! (ダブルビックリ):「中身があるかないか」を true か false の2択に無理やり変換するという命令
+        //lastFocusedInput.dataset.column0: 選択した入力欄に data-column0 という目印が付いているかをチェックしています。
+        //もし目印があれば、isCol0 は true になり、もし目印がなければ（右側の列なら）、isCol0 は false になります。
+        const isCol0 = !!lastFocusedInput.dataset.column0;
+
+        //★const attr: 決定した属性名（data-column0 か data-column1 のどちらか）を入れておくための箱
+        //「三項演算子」と呼ばれる書き方で、「もし isCol0 が true なら左を、false なら右を選べ」という条件分岐
+        //左側（isCol0 が true）の場合：'data-column0' が選ばれ、右側（isCol0 が false）の場合：'data-column1' が選ばれます。
+        const attr = isCol0 ? 'data-column0' : 'data-column1';
+        
+        //この行の働き: 貼り付け対象となる列の「入力欄（input）」を、上から下まで全部集めてリストにします。
+        //let inputs: 集めた入力欄のリストを入れておくための箱の名前
+        //document.querySelectorAll(...): 画面全体の中から、条件に合う要素をすべて探し出す命令です。
+        //`input[${attr}="${colName}"]`:直前の行で決めた属性名（attr）と、列の名前（colName）を組み合わせて、
+        // 「同じ列の仲間」だけを絞り込む条件を作っています。
+        //例えば「foodCodeOriginal という目印がついた入力欄を全部持ってきて」といった指定になります。
+        //Array.from(...): 探し出した要素の集まりを、JavaScriptで扱いやすい「配列（リスト）」という形式に変換する命令
+        let inputs = Array.from(document.querySelectorAll(`input[${attr}="${colName}"]`));
+
+        //let startIdx: 特定した「開始位置の番号」を保存するための箱の名前
+        //inputs: 直前の行で作った「同じ列の入力欄が全部入ったリスト」
+        //.indexOf(...): リストの中から、指定したものが「何番目（0, 1, 2...）にあるか」を探し出す命令
+        //lastFocusedInput: 「最後にクリックした入力欄」を探すべき対象として指定
+        let startIdx = inputs.indexOf(lastFocusedInput);
+
+
+        //lines: さっき改行でバラバラにして作った「行のリスト」です。
+        //line: 今ちょうど取り出している「1行分の文字」に付けた仮の名前
+        //i: 「コピーした行の、上から何番目か」という番号（0, 1, 2...）が自動的に入ります。
+        lines.forEach((line, i) => {
+            //let targetIdx: 貼り付け先となる行の番号（インデックス）を入れておくための箱
+            //startIdx: さきほど特定した「クリックした場所の番号」です（例：3番目）。
+            //+ i: 「コピーしたデータの何行目か」という数字を足します（例：コピーしたデータの2行目なら i は 1）。
+            //計算の結果: もし3番目の欄（startIdx = 2）をクリックして、2行分（i = 0, 1）を貼り付ける場合、
+            // targetIdxは1回目（i = 0 のとき）2、 2回目（i = 1 のとき3 になり、上から順番にずれていく仕組みになります。
+            let targetIdx = startIdx + i;
+            //貼り付けようとしている場所（targetIdx）が、
+            // ★現在画面に存在している入力欄の総数（inputs.length）を超えていないかチェック
+            //★はみ出している（成立）：{ } の中に入って、新しい行を追加する処理を行う。
+            //★収まっている（不成立）：{ } は無視して、そのまま次の書き込み処理へ進む。
+            if (targetIdx >= inputs.length) {
+                //新しく行を追加するために必要な「金型の名前（tempId）」と「追加する場所の名前（tbodyId）」を
+                // 一時的に保存しておくための、空の変数（箱）を2つ用意
+                let tempId, tbodyId;
+
+                //この行の働き: 今貼り付けている列が「食品番号（foodCode）」に関連するものだった場合、新しく作る行の「金型」と「追加先」を決定します。
+                //colName には、以前の処理で foodCodeOriginal や foodNameConvert といった名前が入っている
+                //colName.includes('foodCode'): 列の名前に foodCode という文字が含まれているかチェック
+                //tempId='template-foodCode': 行を増やすための金型として、HTMLで定義されている template-foodCode を使うよう指定
+                //tbodyId='registeredFoodCodeTbody': 実際に新しい行を差し込む場所（テーブルのボディ）として、registeredFoodCodeTbody を指定
+                if(colName.includes('foodCode')) { tempId='template-foodCode'; tbodyId='registeredFoodCodeTbody'; }
+                //もし列の名前に foodCode が含まれておらず、代わりに foodName（食品名）が含まれていた場合の「金型」と「追加先」を決定
+                else if(colName.includes('foodName')) { tempId='template-foodName'; tbodyId='registeredFoodNameTbody'; }
+                //「食品番号」でも「食品名」でもなかった場合（つまり、消去法で「献立・使用量」の列だった場合）の「金型」と「追加先」を決定
+                else { tempId='template-menuCodeAmount'; tbodyId='registeredMenuCodeAmountTbody'; }
+                
+                //さきほど決めた「金型（tempId）」と「場所（tbodyId）」を使って、
+                // 画面上に新しい行を1行分パッと追加し、その追加した行を newRow という名前で扱えるようにします。
+                //addNewRowDirectly(...):「新しい行を実際に組み立てて画面に合体させる」ための自作の関数
+                const newRow = addNewRowDirectly(tempId, tbodyId);
+                //直前の行で新しく作成した行（newRow）の中から、
+                // 今貼り付け作業をしている列と同じ目印（attr と colName）を持つ「入力欄」を探し出します。
+                //★例えばnewRow.querySelector('input[data-column0="foodCodeOriginal"]');と書いてるのと同じになる
+                const newInp = newRow.querySelector(`input[${attr}="${colName}"]`);
+
+                //行を追加
+                //inputs: 最初に Array.from で作った、その列の全入力欄が入っているリスト
+                //.push(...): リストの最後尾に、新しい要素をポンッと放り込む命令
+                inputs.push(newInp);
+            }
+
+            //特定した入力欄が存在すれば特定した入力欄に対して、コピーしたデータの「その行の文字列」を流し込みます。
+            if (inputs[targetIdx]) inputs[targetIdx].value = line.trim();
+        });
+        //作った関数で画面上の入力欄（UI）にある最新の文字情報を、プログラム内部で管理しているデータ（変数）へと同期させる
+        syncDataFromUI();
+    });
+}
+
+//「実際に行を組み立てて画面に登場させる」の関数
+function addNewRowDirectly(tempId, targetId) {
+    //tempId: 「どの金型（テンプレート）を使うか」というID。
+    const template = document.getElementById(tempId);
+    //targetId: 「どのテーブル（tbody）に追加するか」というID。
+    const targetTable = document.getElementById(targetId);
+    //.cloneNode(true): 「中身をそっくりそのままコピーせよ」という命令
+    const clone = template.content.cloneNode(true);
+    //コピーした中身（clone）の中から、「テーブルの行」を表す <tr> タグを取得
+    const tr = clone.querySelector('tr');
+    //コピー・準備した「新しい行（clone）」を、指定されたテーブル（targetTable）の中に追加
+    targetTable.appendChild(clone);
+    //作った直後の行に対して、間髪入れずにデータを流し込むという連携プレーをするために現物を受け渡す
+    return tr;
+}
+
+//チェックを入れた行をまとめて消去する deleteSelectedAll 関数
+function deleteSelectedAll() {
+    //['foodCode', 'foodName', 'menuCodeAmount']: 削除対象となる可能性がある3つのカテゴリーを、名前のリスト（配列）にしています。
+    ['foodCode', 'foodName', 'menuCodeAmount'].forEach(type => {
+        //現在のカテゴリー（type）に合わせて、行を探すべきテーブル（tbody）のIDを特定
+        const targetId = type === 'foodCode' ? 'registeredFoodCodeTbody' : (type === 'foodName' ? 'registeredFoodNameTbody' : 'registeredMenuCodeAmountTbody');
+        //#${targetId} tr.selected-row:「指定したテーブル（targetId）の中にある、selected-row というクラスが付いた行（tr）」という条件で検索
+        //.forEach(row => row.remove()): 見つかった「選択中の行」を1つずつ取り出して、.remove()（削除せよ）という命令
+        document.querySelectorAll(`#${targetId} tr.selected-row`).forEach(row => row.remove());
+    });
+    //「今、画面に残っているデータ」を最新の正解として、プログラム内の変数に反映（上書き）
+    syncDataFromUI();
+}
+
+//辞書の重複を整理したり、空の行を掃除したりする cleanDatabase 関数
+function cleanDatabase() {
+    //「今、画面に入力されている最新の状態」をプログラムのデータ（変数）に取り込みます。
+    syncDataFromUI();
+    //3つの辞書カテゴリー（食品番号、食品名、献立・使用量）に対して、一つずつ順番に実行
+    ['foodCode', 'foodName', 'menuCodeAmount'].forEach(t => {
+        //重複をチェックするための**「仕分け箱（Map）」**を新しく用意
+        //Map は「同じキーワード（元の文字）が来たら、上書きして一つにまとめる」という性質を持っています。 
+        // これを使うことで、「同じ元の文字に対して、変換先が複数登録されている」という重複状態を、自動的に一本化することができます。
+        let m = new Map();
+        //今からお掃除するカテゴリーの最新データ（foodCodeData など）を作った関数で指定して取得
+        let current = getDb(t);
+        //リスト（current）の「最後（一番下）の行」から「最初（一番上）の行」に向かって、逆さまにチェック
+        for(let i=current.length-1; i>=0; i--){
+            //「元の文字（org）」と「変換後の文字（conv）」の両方に値が入っているかチェック
+            //ここで「空行や不完全な行を除外する」
+            if(current[i].org && current[i].conv) {
+                //仕分け箱（Map）にまだその「元の文字」が登録されていなければ、箱に入れます。
+                //ここで重複処理
+                if(!m.has(current[i].org)) m.set(current[i].org, current[i].conv);
+            }
+        }
+        //仕分け箱（Map）にバラバラに入っているデータを、プログラムが扱いやすい「リスト形式」に整え直す
+        //Array.from(m): 仕分け箱（Map）を、一旦「データのペアが入った配列」に変換
+        //.map(([org, conv]) => ({ org, conv })): 配列の中身を、元のオブジェクト形式（{ org: 'A', conv: '1' }）に変換して整えます。
+        //reverse() でひっくり返すことで、「上が古く、下が新しい」という本来の並び順に戻しています。
+        const newList = Array.from(m).map(([org, conv]) => ({ org, conv })).reverse();
+        //きれいに整理された新しいリスト（newList）を、カテゴリー（t）に合わせて正しい変数（foodCodeData など）に上書き保存
+        if(t==='foodCode') foodCodeData = newList; else if(t==='foodName') foodNameData = newList; else menuCodeAmountData = newList;
+        //数の中身が新しくなったので、それを画面上のテーブルにも即座に反映
+        renderDbList(t);
+    });
+}
+
+//解析結果で「未登録」として出てきた項目を、一括で辞書（DB）に登録する関数
+function registerAll() {
+    //3つの未登録リスト（食品番号、食品名、献立・使用量）を順番にスキャン
+    ['foodCode','foodName','menuCodeAmount'].forEach(t => {
+        //現在処理している種類（t）に合わせて、「未登録リスト」が表示されているテーブルのIDを取得
+        const targetId = t === 'foodCode' ? 'unregisteredFoodCodeTbody' : (t === 'foodName' ? 'unregisteredFoodNameTbody' : 'unregisteredMenuCodeAmountTbody');
+        //特定したテーブルの中にある すべての行（<tr>） を探し出し、rows という名前のリストにまとめています。
+        const rows = document.querySelectorAll(`#${targetId} tr`);
+        //集めた「未登録リストの行」を、上から1行ずつ順番に処理
+        rows.forEach(row => {
+            //その行の中にある、変換後の文字を入力するためのテキストボックス（.input-conv というクラスが付いたもの）を探し出します。
+            const inputEl = row.querySelector(`.input-conv`);
+            //もし、何らかの理由でその行に入力欄が見つからなかった場合は、その行の処理をスキップ
+            if(!inputEl) return;
+            //未登録リスト（unregistered...Tbody）」に行を追加する処理は、この renderPanels 関数の中にしか書かれておらず、
+            //renderPanels 関数は未登録リストの変換前のセルのデータ属性（メモ）を書き込んでいる。
+            //入力欄そのものに data-org（メモ）を貼っておけば、「回答（入力欄）」自体が「問題（元の文字）」を抱えている状態になります。
+            // これにより、行の構造が複雑になっても、確実にペアを間違えずに取得できる
+            //データ属性を使わずel.closest('tr').querySelector('.cell-org').textContent
+            // （行を探して、その中の特定のクラスを探して...）とするよりも
+            //データ属性を使ってel.dataset.org（自分のメモを読むだけ）とするほうがードをシンプルにしてバグを防げる
+            const org = inputEl.dataset.org;
+            //未登録の表の変換後の入力内容を取得
+            const conv = inputEl.value.trim();
+            //「変換後の文字（conv）」の中に、一文字でも入力されているかをチェックし、
+            // 書いたものだけを確実に辞書へ送る
+            if (conv) {
+                //今処理している表の種類（食品番号、食品名、献立・使用量）を条件分岐で判断
+                // filter の中身:辞書データ（DB）の中にあるデータ（i）のうち、元の文字（i.org）が、今から登録する文字（org）と一致しないものだけを残してリストを作り直す
+                if(t==='foodCode') foodCodeData = foodCodeData.filter(i => i.org !== org);
+                else if(t==='foodName') foodNameData = foodNameData.filter(i => i.org !== org);
+                else menuCodeAmountData = menuCodeAmountData.filter(i => i.org !== org);
+                //getDb(t): コードの最初の方で定義されている関数を呼び出す。
+                // 引数 t（種類）を渡すことで、対応する配列（foodCodeData など）を自動的に選んで連れてきてくれます。
+                //.push({ org: org, conv: conv }): 選ばれた配列の末尾に、新しい変換ペア（元の文字と、入力された文字）を合体させています。
+                getDb(t).push({ org: org, conv: conv });
+                //登録が完了したその「行（row）」を、未登録リストのテーブルから消去
+                row.remove();
+            }
+        });
+        //1つ前の工程でデータ（変数）が更新されたので、それを画面下部の「登録済みリスト（DB）」の表にも即座に反映させています。
+        renderDbList(t);
+    });
+    alert("DBに反映しました（保存ボタンを押すまで確定されません）");
+}
+
+/* --- 4. 変換・解析 --- */
+//この関数でやってること
+//①データの構造化(連想配列への変換)バラバラなテキストを、「食品番号」をキーにして瞬時に中身（名前や使用量）を取り出せる**連想配列（Map）**という扱いやすい形に作り替えています。
+//②バリデーションと抽出（3つの未登録リスト） 「食品番号」「食品名」「献立番号と使用量」の3つのカテゴリで、辞書にないものやルールに合わないものを**エラー（未登録データ）**として抽出しています。
+//③表示処理のキック（呼び出し） 「日付ごとの振り分け」や「パネル表示」を行う関数（renderTable, renderPanels）を最後に実行することで、裏側で作ったデータをユーザーの目に見える状態に反映させています。
+function handleGenerate() {
+    //画面上の辞書メンテナンスエリアにある最新の書き込み内容を、プログラム内の変数（foodCodeData など）に同期させます。
+    syncDataFromUI();
+
+    //let errs = { ... }: 今回の解析で「辞書に登録されていなかった言葉」や「形式が正しくない言葉」を
+    // 一時的に集めておくための**エラー専用のゴミ箱（オブジェクト）**を準備
+    //Set は「重複を許さない」という性質を持っています。
+    let errs = { foodCode: new Set(), foodName: new Set(), menuCodeAmount: new Set() };
+
+    //大きな入力エリア（ID: dataInput）に貼り付けられた「元のデータ（コピーしたテキスト）」を丸ごと取得
+    const raw = document.getElementById('dataInput').value;
+    //「ドキュメントモード（帳票モード）」のチェックボックスが入っているかどうかを確認
+    const isDoc = document.getElementById('mode-doc').checked;
+    //1日から31日までの入力欄を一つずつ見に行き、そこに書かれた献立番号を取得
+    //.padStart(3, '0'): 1番なら 001、10番なら 010 というように、必ず「3ケタの数字」に揃えます。これにより、辞書との照合が正確になります。
+    //daysArr はこの関数の外（スクリプトの冒頭）で定義されている「1から31まで」の数字が入ったリストのグローバル変数
+    const dateMenus = daysArr.map(d => document.getElementById(`day-${d}`).value.trim().padStart(3,'0'));
+    //解析して整理した「最終的な表のデータ」を入れていくための、空の設計図を用意
+    const foodMap = new Map();
+
+    if (!isDoc) {
+        //「ドキュメントモード」のチェックが入っていない時（＝Excelなどからコピーした通常の表形式の時）の処理
+        //raw.split(...): 入力されたテキスト（raw）を、1行ずつに切り分けています。
+        //単純に改行で切ると、セルの中で改行（Alt+Enterなど）されている場合に、1つのデータがバラバラに壊れてしまうので、
+        //「セルの外側の改行」だけで正しく切り分けるようにしています。
+        //★CSV形式のテキストを、セル内の改行を無視して行ごとに分割する正規表現
+        //仕組みの理解としては、(?=(?:(?:[^"]*"){2})*[^"]*$)で今見つけた改行のあとに、
+        // ダブルクォーテーション（"）が偶数個続いてから文章が終わるか確認し
+        raw.split(/\r?\n(?=(?:(?:[^"]*"){2})*[^"]*$)/).forEach(row => {
+
+            //row.split('\t'): 1行分の文字列（row）を、タブ記号（\t）がある場所で切り分けます。
+            // Excelなどの表からコピーしたデータは、列と列の間がこの「タブ」で区切られているため、これでバラバラのセル（列）になる。
+            //.map(c => ...): 切り分けられた1つひとつのセル（c）に対して、仕上げの掃除を行います。
+            //.replace(/^"|"$/g,''): セルの最初（^）にあるダブルクォーテーションや、
+            // 最後（$）にあるダブルクォーテーションを削除します。 ※データの中に改行やカンマが含まれていると、
+            // Excelが気を利かせて全体を " で囲ってしまうことが多いため、それを剥ぎ取っています。
+            //.trim(): セルの前後に入ってしまった余計なスペースを消します。
+
+            //★この処理が終わると、変数 cols は ['12345', '食パン', '001\n10.5', ...] というような、きれいに整理されたセルのリストになります。
+            let cols = row.split('\t').map(c => c.replace(/^"|"$/g,'').trim());
+            //1行を分解した結果、列が2つ未満（空行や、ゴミのようなデータ）だった場合は、その行の処理を中断して次に進みます。
+            // 少なくとも「食品番号」と「食品名」が入っている行だけを相手にします。
+            if (cols.length < 2) return;
+
+            //let rid = cols[0]で1行をバラバラにしたリスト（cols）の、一番左端（0番目）にある食品番号を取得
+            //cols[1]: リストの2番目にある 「食品名」 のセルを取り出します
+            //.split('\n')[0]:セルの中に「食パン（改行）※5枚切り」のように、改行が含まれている場合があるので
+            //これを \n（改行）で分割して、その [0]（1行目）だけ を抜き出します。
+            //.trim(): 最後に、名前の前後についている余計なスペースを綺麗に掃除
+
+            //★この加工で、rid: 綺麗な状態の食品番号（例：12345）、rname: 改行や注釈を除いた、純粋な食品名（例：食パン）取得
+            let rid = cols[0], rname = cols[1].split('\n')[0].trim();
+
+            //食品番号（rid）が2文字以上ある場合だけ処理を続行します。1文字以下の空欄やノイズを無視するためのフィルターです。
+            //辞書（DB）を通せば正しい数字（5ケタ）に化けるかもしれないから、2文字以上ある場合は一旦中に入れる
+            if (rid.length >= 2) {
+                //smartClean(rid, 'foodCode'): 辞書を参照して数字データを洗浄（辞書チェック＋全角半角変換＋空白除去）する関数
+                //.match(/^\d{5}$/): 変換後の結果が「数字5ケタ」になっているかチェック
+                //! ...: もし「数字5ケタ」になっていなかったら、エラーとみなします。
+                //errs.foodCode.add(rid): エラー（読み取りミスや未登録）だった場合、
+                // 最初に用意したゴミ箱（errs）の foodCode カテゴリに、その元の文字を放り込みます。
+                if (!smartClean(rid, 'foodCode').match(/^\d{5}$/)) errs.foodCode.add(rid);
+                
+                
+                //foodNameData.some(...)は食品名の辞書リスト（foodNameData）の中に、条件に合うものが「1つでもあるか？」を調べます。
+                //d => d.org === rnameで辞書(foodNameData)の元の文字（org）が、今読み取った食品名（rname）と完全に一致するかどうかを1行ずつ見ていきます。
+                //! （ビックリマーク）でもし辞書に1つも見つからなかったら」という意味になります。
+                //辞書になかった場合errs.foodName.add(rname)でエラーのゴミ箱の foodName ポケットに、その名前を放り込みます。
+                if (!foodNameData.some(d => d.org === rname)) errs.foodName.add(rname);
+
+                //エラーチェックと並行して、「最終的な表を作るためのデータ保管庫（foodMap）」に、食品の基本情報を登録します。
+                //foodMap.set(rid, ...)で「食品番号（rid）」を鍵（キーワード）にして、情報を保存します。
+                //name: smartClean(rname, 'foodName')で食品名を洗浄機にかけて綺麗にした状態で保存します。
+                //pairs: {}でこの食品が「どの日に、どれくらい使われたか」を後で入れるための、**「空の箱」**を準備しておきます。
+                //foodMapの構造はオブジェクトの中に、さらに別のオブジェクト(pairs)が入り込んでいるという、入れ子（ネスト）構造の連想配列（Map）
+                //第1階層：foodMap（食品番号で検索できる大きな棚）
+                //第2階層：食品ごとのデータ（name と pairs が入った箱）
+                //第3階層：pairs オブジェクト（献立コードと分量のペアが並んでいるリスト）
+                foodMap.set(rid, { name: smartClean(rname, 'foodName'), pairs: {} });
+
+                //変数 cols は ['12345', '食パン', '001\n10.5', ...] というような、きれいに整理されたセルのリスト
+                //forEach第一引数は今取り出した中身（要素）そのもの
+                //forEach第二引数はそれが何番目かというインデックス番号（0から始まる）
+                cols.forEach((cell, idx) => {
+                    //idx < 2: 0番目（食品番号）と1番目（食品名）はすでに処理済みなので、飛ばします。
+                    //!cell.includes('\n'): セルの中に「改行（\n）」が含まれていない場合も飛ばします。
+                    //なぜなら、このアプリのルールでは、分量が入っているセルは必ず
+                    // 「上が献立番号、下が分量」という形で改行して書かれているはずだからです。
+                    //★献立番号と使用量のセルに条件で絞る
+                    if (idx < 2 || !cell.includes('\n')) return;
+                    //改行されているセルを、上下に切り分けます。
+                    //split('\n'): 改行で分割して、上の段（献立コード）と下の段（使用量）の2つにします。
+                    //.map(p => p.trim()): 前後に余計な空白があれば消します
+                    //これできれいになった2つの要素が入った配列が出来上がる。例：["001", "10.5"]
+                    //[m, a]: 分割した1つ目を m (menu)、2つ目を a (amount) という変数に代入
+                    //左側の [m, a] という書き方は、「右側の配列の 0番目を m に、1番目を a に入れろ」という命令になる
+                    let [m, a] = cell.split('\n').map(p => p.trim());
+
+                    //切り出した献立コード（m）が、本当に正しい3ケタの数字になっているか？を最終確認する
+                    //先ほど split で取り出した変数 m（献立コード候補）を洗浄（辞書チェック＋全角半角変換＋空白除去）する
+                    /// ^ ... $ /: 「最初から最後までピッタリ一致するか」という合図です。
+                    //\d{3}: 「数字（digit）が3つ（{3}）」という意味
+                    //!（ビックリマーク） は「〜ではない場合」という否定の意味
+                    //つまり、.match(/^\d{3}$/)で「もし、数字3ケタに合格しなかったら」という条件になる
+                    //不合格だった場合に、errs.menuCodeAmount.add(m)であらかじめ用意していた
+                    // エラー(未登録)リスト(errs)のmenuCodeAmount という場所に、その「ダメだった元の文字（m）」を記録
+                    if (!smartClean(m, 'menuCodeAmount').match(/^\d{3}$/)) errs.menuCodeAmount.add(m);
+                    
+                    //foodMap.get(rid): 前段で作成したfoodMapから、今処理している食品番号ridに一致するデータ一式を取得
+                    //.pairs: そのデータの中にある、献立と分量をセットで保管するための専用の箱（pairs）を指定
+                    //smartClean(m, ...): 献立コードを洗浄（辞書チェック＋全角半角変換＋空白除去）して半角にします。
+                    //.padStart(3, '0'):もし洗浄結果が1だったら001に、10だったら010というように、頭に「0」を埋めて必ず3ケタに揃えます。
+                    //smartClean(a, ...): 分量（a）を洗浄（辞書チェック＋全角半角変換＋空白除去）
+                    //=: 最後に、完成した「3ケタのラベル」の場所に、この「きれいな分量」を書き込み
+                    //{}（オブジェクト）にデータを追加するときは、オブジェクト名[ラベルの名前] = 入れたい中身;
+                    foodMap.get(rid).pairs[smartClean(m, 'menuCodeAmount').padStart(3,'0')] = smartClean(a, 'menuCodeAmount');
+
+                    //Excelモードが終わった時点で、データは以下のような「便利な名簿」に生まれ変わっています。
+                    //鍵 (rid)	値 (名前)	値 (pairs: 献立ごとの分量)
+                    //00101	    食パン	    { "001": "60.0", "015": "50.0" }
+                    //00205	    牛乳	    { "001": "200.0", "002": "200.0", ... }
+
+                });
+            }
+        });
+
+        //「ドキュメントモード（帳票モード）」の処理
+    } else {
+        //split( /ルール/ ): ルールに一致した場所で切る。（切り口は捨てる）
+        ///split( (/ルール/) ): ルールに一致した場所で切る。（切り口を配列に保存する）
+        //(\d{5}[\s|].+)が配列の区切りのルール。
+        //ルールは、5ケタの数字から始まり、その次に空白か縦棒があり、さらにその後に何らかの文字が続く『一行』」という文字の塊。
+        //ルールを()で囲わないと、ルールの文字の一行以外は単なる切り捨てる区切りとして捨てられ、底ったもので配列を作る。
+        const blocks = raw.split(/(\d{5}[\s|].+)/);
+        //バラバラにした blocks を、順番に見ていくループ
+        //i = 1 から始まる理由: split の結果、0番目には最初の食品番号より前にあるゴミデータが入ることが多いため、1番目（最初の食品番号の行）からスタート
+        //i += 2 の理由: blocks の中身は、
+        // [1] 食品番号の行 → [2] その後に続く分量データ → [3] 次の食品番号の行 ... という風に、
+        // 「見出し」と「中身」がセットで並んでいるため、2つ飛ばしで「見出し」だけを狙ってループ
+        for (let i = 1; i < blocks.length; i += 2) {
+            //ループで回ってきた奇数番目(食品番号と食品名がある行)または、ない時は空白に対して
+            //.match(...)でその一行が、指定したルールに合っているか確認し、合っていればパーツごとに切り出します。
+            // (\d{5})： 行の先頭にある「5ケタの数字」をキャッチして、食品番号として保存
+            //(.+)： 数字の後に続く「文字」をすべてキャッチして、食品名として保存します。
+            //headMatch[1] = "00101"（番号）とheadMatch[2] = "食パン"（名前）のようになる
+            const headMatch = (blocks[i]||"").match(/^(\d{5})[\s|]\s*(.+)$/);
+            //取り出した行が『食品番号と食品名がある行』のルールに合ってなければ、
+            // 今回の処理はスキップして次の（2つ隣の）部屋を見に行け
+            if (!headMatch) continue;
+            //前の工程で抜き出した「5ケタの数字」を、変数 rid（食品ID）に代入
+            //.replace(/[|\]]/g,''):食品名の中に混じり込んでいる 「縦棒（|）」や「閉じカッコ（]）」という記号を削除（空文字に置換）
+            //.trim():名前の前後にある余計なスペースを削除します。
+            const rid = headMatch[1], rname = headMatch[2].replace(/[|\]]/g,'').trim();
+            //rid を洗浄（smartClean）した結果が、ちゃんと「数字5ケタ」になっているか確認し、ダメならエラーのゴミ箱（errs.foodCode）へ入れます。
+            if (!smartClean(rid, 'foodCode').match(/^\d{5}$/)) errs.foodCode.add(rid);
+            //rname が食品名辞書（foodNameData）に登録されているか確認し、未登録ならエラーのゴミ箱（errs.foodName）へ入れます。
+            if (!foodNameData.some(d => d.org === rname)) errs.foodName.add(rname);
+            //(blocks[i+1] || "") 今処理している「食品番号と食品名がある行」の次の部屋（偶数番目）を取り出します。
+            // ここには 001 10.5 002 8.0 のような分量データが入っています。
+            //.split(/[\s\n]+/) 中身を「空白」や「改行（\n）」がある場所でバラバラにします。
+            //例：["001", "10.5", "002", "8.0"]
+            //.filter(t => t && !t.includes('頁')) 分けたものの中から、不要なものを取り除きます（フィルター）。
+            //t: 中身が空っぽのものは捨てます。
+            //!t.includes('頁'): 帳票データによく混じる「1/2頁」のような、「頁」という漢字が入っている塊をゴミとして捨てます。
+            const tokens = (blocks[i+1]||"").split(/[\s\n]+/).filter(t => t && !t.includes('頁'));
+            //ちょうど 数字3ケタ だったら献立番号（menu ids）とする
+            const mids = tokens.filter(t => t.match(/^\d{3}$/));
+            //条件A：\d+\.\d+$ 「10.5」のように、小数点が含まれている数字。
+            //条件B：(t.match(/^\d+$/) && !t.match(/^\d{3}$/))「小数点は無いけれど、3ケタではない数字」(例：5や1200)。
+            // ※なぜ「3ケタではない」という条件があるかというと、3ケタの数字はすでに「献立番号」として予約されているから。
+            //どちらかに当てはまれば「使用量」だと判定
+            const amts = tokens.filter(t => t.match(/^\d+\.\d+$/) || (t.match(/^\d+$/) && !t.match(/^\d{3}$/)));
+            //「使用量（amts）」の数が「献立番号（mids）」の数よりも多かった場合、一番最初の使用量を1つ捨てます（shift）。
+            if (amts.length > mids.length) amts.shift();
+            //今から「献立番号」と「使用量」のペアを詰め込んでいくための、空の箱（オブジェクト）を用意します。
+            const pairs = {};
+            //献立番号のリストmidsを一つずつ取り出し、取り出した献立番号 m と同じ順番（idx番目）にある使用量amts[idx]をペアにする
+            //献立番号 をsmartClean(m, 'menuCodeAmount')で洗浄し、padStart(3,'0'):再度3桁になるように処理してキーにする
+            //三項演算子で、取り出した献立番号 m と同じ順番（idx番目）にある使用量amts[idx]があれば洗浄して要素にする。データが存在しない場合は、空文字（""）。
+            mids.forEach((m, idx) => pairs[smartClean(m, 'menuCodeAmount').padStart(3,'0')] = amts[idx] ? smartClean(amts[idx], 'menuCodeAmount') : "");
+            //連想配列foodMapにデータを格納
+            //キー (Key)： 変数 rid（抽出した5ケタの食品番号）
+            //値 (Value / 要素)：洗浄した食品名（rname）nameと
+            // 先ほど作成した献立番号と使用量のペアのオブジェクトのpairの入れ子でペアのオブジェクト
+            //name: プログラム内で決めた正式なラベル。
+            //pairs: プログラム内で決めた正式なラベル（省略して書かれているだけ）。
+            //rid: データを引き出すための「検索キー」なので、ラベルとして中に入れる必要がない（外側で管理している）。
+            foodMap.set(rid, { name: smartClean(rname, 'foodName'), pairs });
+        }
+    }
+    //errs.foodCode (Set形式): 重複なくエラーが詰まっている箱
+    //Array.from(...): その中身をすべて取り出し、普通の配列（リスト）に作り直す
+    //3つのリストをまとめたオブジェクトにして、グローバル変数のcurrentErrorsに格納
+    currentErrors = { foodCode: Array.from(errs.foodCode), foodName: Array.from(errs.foodName), menuCodeAmount: Array.from(errs.menuCodeAmount) };
+    
+    //カレンダーのような日付ごとの表（マトリックス）」に配置し直す関数の呼び出し
+    //手渡しているもの 1: dateMenus（1〜31日の献立番号リスト）
+    //手渡しているもの 2:foodMap: 解析して整理し終えた、食品データ（番号・名前・分量）のメイン保管庫
+    renderTable(dateMenus, foodMap); 
+    //これまでの処理で作ったデータを**「実際に画面（ブラウザ）に表示させる」
+    renderPanels();
+}
+
+
+//数字のデータを整える関数
+//生データを「辞書で変換」したり「全角を半角に直したり」して、プログラムが扱いやすい綺麗な形にして返します。
+//str: 洗浄したい元の文字（「食品番号」や「使用量」など）。
+//type: どの辞書を使うかの指定（foodCodeなど）。
+function smartClean(str, type) {
+    //もし中身が空っぽ（nullや空文字）だったら、何もせず空の文字を返します
+    if (!str) return "";
+    //まず、文字の前後についている余計なスペースを削り落とします。
+    let s = str.trim();
+    //指定された type に合わせて、対応する辞書（メンテナンスエリアで登録したデータ）を読み込みます。
+    const db = getDb(type);
+    //db.find(...): 辞書の中に、今処理している文字（s）と完全に一致する「元の文字（org）」が登録されていないか探します。
+    //左側の org は重複させず、ユニークなものとして作ることが大前提なので、
+    // 完全に一致する org は辞書内に1つしかないはずだから、findでいい。
+    const hit = db.find(item => item.org === s);
+    //もし辞書に見つかったら（hit したら）、即座に「変換後の文字（conv）」を返して終了します。
+    //hit.convでテーブルの未登録の表の変換後の入力欄の列の値を取得して返す
+    //★const hit = db.find(item => item.org === "o0101"); を実行すると、hit 変数には以下のデータが丸ごと入ります。
+    //★hit = { org: "o0101", conv: "00101" }
+    //★hit.conv と書くことで、セットの中から 00101（正しい数字）だけを取り出している。
+    if (hit) return hit.conv;
+    //辞書にヒットしなかった場合、
+    //[０－９．]で「全角の数字、または全角のピリオド」という計11種類のターゲットを1つの探し物リストとしてまとめています。
+    //JavaScriptのルールで、スラッシュ /.../ で囲ったルールのすぐ後ろに g を書くと、「このルールは文字列全体に適用してね！」という指示（フラグ）になります。
+    //今回のコードでは、数字が何文字並んでいても、あるいは空白が何箇所あっても、**「一気に全部きれいにしたい」**ので、この g が必須になっています。
+    //★最初の replace(...)： 「全角を半角にする」という大きな加工を行います。
+    //①/[０-９．]/g というルールで、文字列の中から「０」〜「９」と「．」を全部見つけ出します。
+    //②見つかった文字を a という名前で一つずつ取り出し、計算式（=> の先）に送ります。
+    //③a.charCodeAt(0) で、その文字の「コンピュータ内の番号」を調べます。
+    //④実は、**全角と半角の番号の差は、どの数字でも必ず「65248」**と決まってるので、65248 を引く
+    //⑤String.fromCharCode(...) で、引き算した後の番号を、再び文字に戻します。これで半角の完成
+    //★2番目の .replace(...)： 1つ目の加工が終わって出てきた文字に対して、さらに「空白を消す」という仕上げを行います。
+    //⑥/\s+/g というルールで、スペースやタブなどの「空白」を全部見つけ出します。
+    //⑦消去する： 見つかった空白を ''（何もない状態）に置き換えます。つまり、空白をギュッと詰めて消してしまいます。
+    return s.replace(/[０-９．]/g, a => String.fromCharCode(a.charCodeAt(0)-65248)).replace(/\s+/g,'');
+}
+
+//解析で見つかった（未登録データ）を、あとで辞書に登録しやすいように、目印（dataset）を付けて画面に並べ直す関数
+function renderPanels() {
+    //画面の「未登録の食品番号」「未登録の食品名」「未登録の献立/分量」という
+    // 3つの表を一つずつ順番に処理するために、この3つの名前を書いたリストを用意して
+    //繰り返しで順番に処理する
+    ['foodCode','foodName','menuCodeAmount'].forEach(t => {
+        //三項演算子で表ごとにあったtbodyのIDを決定
+        const targetId = t === 'foodCode' ? 'unregisteredFoodCodeTbody' : (t === 'foodName' ? 'unregisteredFoodNameTbody' : 'unregisteredMenuCodeAmountTbody');
+        //表ごとにあったIDでtbodyを取得
+        const targetTbody = document.getElementById(targetId);
+        //エラー(未登録)を表示するための「1行分の雛形（テンプレート）」をHTMLから呼び出し
+        const template = document.getElementById('template-error-row');
+        
+        //これから新しいエラーを表示するために、その表の中に残っている古いデータ（前回の解析結果など）をすべて消去
+        targetTbody.innerHTML = '';
+        //currentErrors[t]: handleGenerate 関数の最後で作った、エラーが詰まった箱（オブジェクト）を見に行きます。
+        currentErrors[t].forEach(o => {
+            //cloneNode(true): 用意しておいた「エラー用の型」をコピー
+            const clone = template.content.cloneNode(true);
+            //.cell-org の書き換え: コピーした行の中にある「元の値」を表示する場所に、未登録だった言葉（o）を書き込みます。
+            clone.querySelector('.cell-org').textContent = o;
+            //.dataset.org = o（重要！）: ここがこのシステムの賢いポイントです。
+            // 画面上の入力欄（.input-conv）に、「もともとは、この文字（o）に対する修正案ですよ」という情報を
+            // 「隠し属性（データ属性）」として埋め込んでいます。
+            clone.querySelector('.input-conv').dataset.org = o;
+            //appendChild(clone): 情報の書き込みが終わった「(未登録)エラー行」を、実際の表の中に組み込む
+            targetTbody.appendChild(clone);
+        });
+        //エラー表の更新が終わるたびに、画面上の現在登録済みの辞書リストテーブル（メンテナンス用の一覧）」も描き直す。
+        renderDbList(t);
+    });
+}
+
+//async (エイシンク)
+//関数の頭につけて、**「この関数の中では、時間のかかる処理（待機が必要な処理）を使いますよ！」**という宣言
+//こうすることでawait (アウェイト)を使える
+async function pasteToDays() {
+    //!lastFocusedInput: 最後にどの入力欄をクリックしたか（フォーカスしたか）という情報が空っぽでないか確認
+    //!lastFocusedInput.id.startsWith('day-'): クリックされた場所のIDが「day-」で始まっているか
+    // （つまり、ちゃんと日付の入力欄を選択しているか）を確認
+    if (!lastFocusedInput || !lastFocusedInput.id.startsWith('day-')) {
+        alert("日付欄の開始位置を選択してください"); return;
+    }
+    //パソコンのクリップボードの中身（コピーした文字列）を読み取り
+    //await がついているのは、「読み取りが終わるまで少し待ってね」という合図
+    const text = await navigator.clipboard.readText();
+    //「タブ、または改行」があるところで文字列をチョキンと切り、バラバラのリスト（配列）にして vals に入れます。
+    //\t: タブ区切り（Excelで横に並んだセルをコピーしたときの間隔）
+    //\r?\n: 改行（Excelで縦に並んだセルをコピーしたときの間隔）
+    const vals = text.split(/\t|\r?\n/);
+    //lastFocusedInput.id: 貼り付けの起点として選ばれた入力欄のID（例: "day-5"）を取得
+    //.split('-')[1]: IDをハイフンで切り分け、2番目のパーツ（例: "5"）を取り出します。
+    //parseInt(...): 取り出したのはまだ「文字」なので、計算ができるように「数値」に変換
+    const startNum = parseInt(lastFocusedInput.id.split('-')[1]);
+    //クリップボードからバラバラにしたデータのリスト（vals）を、1つずつ取り出して処理
+    //v: 取り出した献立番号（データの中身）。
+    //i: 「何番目のデータか」という順番（0, 1, 2...）。
+    vals.forEach((v, i) => {
+        //ここで流し込み先のIDを作ってセルの要素を取得
+        //先ほど取得した開始番号（startNum）に、順番（i）を足していきます。
+        //例: 5日（startNumが5）から貼り付けを始めたら、1番目のデータは 5+0 で day-5
+        const el = document.getElementById(`day-${startNum + i}`);
+        //if (el): もし計算したIDが実際の画面に存在する場合だけ処理
+        //v.trim(): データの前後に余計な空白があれば取り除いてから、入力欄（el.value）に書き込みます。
+        if (el) el.value = v.trim();
+    });
+}
+
+//画面上のエラー表（未登録リスト）の中に、中身が空の行が紛れ込んでいたら、その行を削除する関数です。
+function clearEmptyErrors() {
+    //3つのエラーカテゴリ（番号、名前、献立/分量）をループで回して、1つずつ処理
+    ['foodCode', 'foodName', 'menuCodeAmount'].forEach(t => {
+        //三項演算子で表ごとにあったtbodyのIDを決定
+        const targetId = t === 'foodCode' ? 'unregisteredFoodCodeTbody' : (t === 'foodName' ? 'unregisteredFoodNameTbody' : 'unregisteredMenuCodeAmountTbody');
+        //特定した表の中にある tr（行）をすべて捕まえてリストにして、1行ずつ取り出す
+        document.querySelectorAll(`#${targetId} tr`).forEach(row => {
+            //0番目(一番左端)のセルの文字を取り出し、前後の余計な空白をカット（trim）してデータが空なら
+            // その行（tr）を丸ごとHTMLから削除
+            if (!row.cells[0].textContent.trim()) row.remove();
+        });
+    });
+}
+
+/**
+ * 変換結果テーブルの描画
+ * 画像の通り、固定ヘッダーの下にテンプレートを使用して行を追加します。
+ */
+function renderTable(dateMenus, foodMap) {
+    // 1. 2段目の変換結果テーブル（固定見出し）献立番号ヘッダーの中身だけを更新
+    //<tr id="resultMenuRow"> の中にある <th>（31個のマス目）をすべて取得します。
+    // これは、日付（1〜31）のすぐ下にある「献立番号を表示するための専用の部屋」を確保する作業です。
+    const menuHeaderCells = document.querySelectorAll('#resultMenuRow th');
+    //1日〜31日分の献立番号（dateMenus）をループで処理
+    dateMenus.forEach((m, i) => {
+        //i 番目のマス目が実際にHTMLの中に存在するか確認
+        if (menuHeaderCells[i]) {
+            //m === '000' ? '-' : m: 献立番号が空（000）なら「-」を、番号があればその数字を、先ほど確保したマス目に書き込みます。
+            menuHeaderCells[i].textContent = (m === '000' ? '-' : m);
+        }
+    });
+
+    // 2. ボディの生成
+    //今表示されている古いデータをすべて消去して、中身を空っぽにします
+    tbody.innerHTML = '';
+
+    //1行分の「型（テンプレート）」をHTMLから呼び出します。
+    const template = document.getElementById('template-result-row');
+
+    //handleGenerate で作った食品名簿（foodMap）をループ
+    //k: 食品番号（キー）
+    //v: その中身（名前 name や使用量 pairs）
+    foodMap.forEach((v, k) => {
+        //テンプレートをコピー（クローン）して、その中にある「行（tr）」と、その中の「小部屋（td）」をすべて取得
+        const clone = template.content.cloneNode(true);
+        const tr = clone.querySelector('tr');
+        const cells = tr.querySelectorAll('td');
+
+        //行の左端にある0番目の部屋に「食品番号」を、1番目の部屋に「食品名」を書き込みます。
+        //foodMap のキー（k）として保存されている時点で一度洗浄はされていますが、
+        // 念のための最終洗浄（辞書チェック＋全角半角変換＋空白除去）
+        // [0]番号, [1]食品名
+        cells[0].textContent = smartClean(k, 'foodCode');
+        cells[1].textContent = v.name;
+        
+        // [2]以降が31日分の数値列
+        //各食品の行の中で、31日分をループしてコピー（クローン）した1行分の雛形にデータ書き込み
+        dateMenus.forEach((m, i) => {
+            //★ここで「献立番号」と「使用量」を紐付けている
+            //先に献立番号を任意の日の列に入力してるので、それをもとにペアの使用量を呼び出してる
+            //(m !== '000' && v.pairs[m]) ? v.pairs[m] : '': もしその日の献立番号（m）が存在し、
+            // かつその食品に使用量（v.pairs[m]）があればその数字を出し、なければ空欄にします。
+            const val = (m !== '000' && v.pairs[m]) ? v.pairs[m] : '';
+            //3つ目以降の部屋がちゃんと存在しているかを確認
+            if (cells[i + 2]) {
+                //cells[i + 2]: 0番目（番号）と1番目（名前）を飛ばして、
+                // 3番目の部屋（2番インデックス）から数値を書き込んでいきます。
+                cells[i + 2].textContent = val;
+            }
+        });
+        //コピー（クローン）した1行分の雛形に、「食品番号」「食品名」「31日分の使用量」をすべて書き込み終えたので、
+        // その完成した1行を実際の画面上の表（tbody）に組み込んでいます。
+        tbody.appendChild(clone);
+    });
+}
+
+//今使っている辞書データ（マスターデータ）を、パソコンに「ファイル」として保存（ダウンロード）するための関数
+function exportData() {
+    //画面上の入力欄（辞書メンテナンス画面など）でユーザーが書き換えた最新の文字を、
+    // プログラム内の変数（foodCodeData など）に同期（保存）させる関数呼び出し
+    syncDataFromUI();
+    //JSON.stringify(...): 3つの辞書データ（番号、名前、献立/分量）を、一つの「JSON」というテキスト形式に変換
+    //null, 2 は、「読みやすいように改行とスペースを入れて綺麗に整えてね」という設定。
+    //new Blob(...): 変換したテキストを、ブラウザが「ファイル」として扱えるようにデータの塊（Blob：ブロブ）にまとめます。
+    //type:'application/json': 「これはJSON形式のファイルですよ」という属性を与えています。
+    const blob = new Blob([JSON.stringify({foodCodeData, foodNameData, menuCodeAmountData}, null, 2)], {type:'application/json'});
+    
+    //「見えないリンク」を作ってクリックさせる
+    //document.createElement('a'):プログラムの中で、「リンク（<a>タグ）」をこっそり作成します。画面には表示されません。
+    //URL.createObjectURL(blob):作ったデータの塊(Blob)に、ブラウザ内だけで有効な「仮のURL(住所)」を発行して、これをリンクの行き先（href）にセット
+    //a.download = ...:ここにファイル名を入れることで、リンクをクリックしたときに「ページを開く」のではなく「ダウンロードする」という動作に切り替わる。
+    //a.click():プログラムが勝手にこのリンクをクリックします。
+    //これにより、ユーザーがボタンを押した瞬間に、ブラウザが「ダウンロードリンクが押された」と認識して、ファイルが保存されます。
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `jisyo_master.json`; a.click();
+}
+
+
+//この関数は、**「ファイルの読取機を用意して、読み込み終わったら中身をJavaScriptの形式に戻し、
+// プログラム内のデータを最新に塗り替えて、画面もすべて再描画する」**という一連の流れを担当しています。
+//①マシン準備：new FileReader
+//②予約票を書く：reader.onload = ... （読み終わった後の行動表）
+//③作業開始：reader.readAsText （ここから読み込みスタート！）
+//④行動表の実行：読み込み完了時に re を持って予約内容を実行
+function importData(e) {
+    //new FileReader(): ブラウザに備わっている「ファイルの中身を読み取るための専用マシン」を新しく用意します。
+    const reader = new FileReader();
+    //reader.onload:「ファイルの読み込みが完了した瞬間に、この中の処理を実行してね」という予約（イベントリスナー）です。
+    //re.target.result: 読み取ったファイルの中身（ただのテキスト文字列）を取り出します。
+    
+    //re は 「読み込みの状態（イベント）をまとめたパッケージ」
+    reader.onload = (re) => {
+        //JSON.parse(...): stringify の逆です。ただの文字列を、JavaScriptが理解できる「オブジェクト（データの塊）」に変換
+        const d = JSON.parse(re.target.result);
+        //３つの未登録リスト（パネル）ファイルから読み込んだデータを変数に代入します。
+        //しファイルが空っぽだったり、その項目がなかったりした場合は、エラーにならないように「空のリスト []」を予備として入れます。
+        foodCodeData = d.foodCodeData||[]; foodNameData = d.foodNameData||[]; menuCodeAmountData = d.menuCodeAmountData||[]; 
+        //renderDbList(t): 読み込んだ最新の辞書データを、メンテナンス画面のリストに表示させます。
+        ['foodCode', 'foodName', 'menuCodeAmount'].forEach(t => renderDbList(t));
+        //renderPanels(): 未登録リスト（パネル）の表示も、新しいデータに基づいて更新します。
+        renderPanels();
+    };
+    //readAsText:準備が整ったので、最後にこの命令でファイルの読み取りをスタートさせます。
+    //e.target.files[0]: ユーザーがファイル選択画面で選んだ「1番目のファイル」を指定しています。
+    reader.readAsText(e.target.files[0]);
+}
+
+//変換結果をコピーする関数
+//ここでの方法のいいところは、ただの「文字」としてだけでなく、「表（テーブル）」の構造を保ったままコピーできる点です。
+// そのままExcelなどに貼り付けると、綺麗にセルに分かれて貼り付きます。
+function copyResult() {
+    //document.createRange(): 画面上の「ここからここまで」という範囲を指定するための「透明なものさし（Rangeオブジェクト）」を新しく作ります。
+    //r.selectNode(resultTable): そのものさしを使って、resultTable（結果が表示されている表全体）をガバッと囲みます。
+    //これで、「この表をコピーしたい！」というターゲットが確定
+    const r = document.createRange(); r.selectNode(resultTable);
+    //removeAllRanges(): 今、もしユーザーがどこか別のテキストをマウスで選んでいたら、その選択を一旦すべて解除（クリア）します。
+    //addRange(r): 先ほど作った「表を囲んだものさし」を、ブラウザの「現在選択中の範囲」として新しく登録
+    //これによって、ユーザーが何もしなくても、表が青く反転した（選択された）状態になります。
+    window.getSelection().removeAllRanges(); window.getSelection().addRange(r);
+    //document.execCommand('copy'): ブラウザに対して「今選択されている範囲をクリップボードにコピーせよ！」という命令を出します。
+    document.execCommand('copy'); alert('コピーしました');
+}
+
+// 画面起動時に保存済みデータを表示する
+['foodCode','foodName','menuCodeAmount'].forEach(t => renderDbList(t));
+handleGenerate();
+</script>
+</body>
+</html>
